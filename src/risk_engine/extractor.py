@@ -28,6 +28,8 @@ JOIN providers prv ON e.primary_care_provider_id = prv.provider_id
 LEFT JOIN claims c ON e.enrollee_id = c.enrollee_id 
     AND julianday(c.admission_date) >= julianday(e.enrolment_date)
     AND julianday(c.admission_date) < julianday(e.enrolment_date, '+365 days')
+WHERE e.enrolment_date <= '2024-10-31'
+  AND e.status != 'Terminated'
 GROUP BY e.enrollee_id
 ORDER BY e.enrolment_date ASC;
 """

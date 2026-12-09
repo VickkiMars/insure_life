@@ -238,6 +238,52 @@ def verify_dataset(db_path: str = "nigerian_hmo.db"):
     for ftype, c in audit_summary:
         print(f"    - {ftype:<35}: {c:>6,}")
 
+    # Test 7: Actuarial Sanity (MLR 65-85%, Year-1 Spend Consistency, IBNR)
+    print("\n--- Test 7: Actuarial MLR, Date Alignment & IBNR Reserves ---")
+    cursor.execute("SELECT count(*) FROM claims c JOIN enrollees e ON c.enrollee_id = e.enrollee_id WHERE c.admission_date < e.enrolment_date;")
+    pre_enrol_claims = cursor.fetchone()[0]
+    if pre_enrol_claims == 0:
+        print("  [PASS] Zero claims occur before enrollee enrolment_date.")
+    else:
+        print(f"  [FAIL] Found {pre_enrol_claims:,} claims prior to enrolment_date.")
+        all_passed = False
+
+    cursor.execute("SELECT COALESCE(SUM(amount_paid), 0.0) FROM premium_invoices;")
+    total_prem_paid = cursor.fetchone()[0]
+    cursor.execute("SELECT COALESCE(SUM(total_paid), 0.0) FROM claims;")
+    total_claims_paid = cursor.fetchone()[0]
+    cursor.execute("SELECT COALESCE(SUM(total_amount), 0.0) FROM capitation_payments;")
+    total_cap_paid = cursor.fetchone()[0]
+
+    mlr_pct = ((total_claims_paid + total_cap_paid) / total_prem_paid * 100.0) if total_prem_paid > 0 else 0.0
+    print(f"  Portfolio Medical Loss Ratio (MLR): {mlr_pct:.2f}% (Claims: ₦{total_claims_paid:,.0f} + Cap: ₦{total_cap_paid:,.0f} / Prem: ₦{total_prem_paid:,.0f})")
+    if 65.0 <= mlr_pct <= 85.0:
+        print("  [PASS] Portfolio MLR is within realistic Nigerian HMO range (65% - 85%).")
+    else:
+        print(f"  [FAIL] Portfolio MLR ({mlr_pct:.2f}%) is outside target 65% - 85% range.")
+        all_passed = False
+
+    cursor.execute("""
+        SELECT COUNT(DISTINCT e.enrollee_id), COALESCE(SUM(c.total_billed), 0.0)
+        FROM enrollees e
+        LEFT JOIN claims c ON e.enrollee_id = c.enrollee_id
+            AND julianday(c.admission_date) >= julianday(e.enrolment_date)
+            AND julianday(c.admission_date) < julianday(e.enrolment_date, '+365 days')
+        WHERE e.enrolment_date <= '2024-10-31';
+    """)
+    mature_cnt, mature_yr1_spend = cursor.fetchone()
+    yr1_per_head = mature_yr1_spend / mature_cnt if mature_cnt > 0 else 0.0
+    print(f"  Mature Cohort (<= 2024-10-31) Year-1 Billed/Head: ₦{yr1_per_head:,.2f} across {mature_cnt:,} enrollees")
+    if yr1_per_head >= 15000.0:
+        print("  [PASS] Mature Year-1 spend per head is consistent with annual portfolio utilization.")
+    else:
+        print(f"  [FAIL] Mature Year-1 spend per head (₦{yr1_per_head:,.2f}) is unexpectedly low.")
+        all_passed = False
+
+    from src.risk_engine.ibnr import compute_ibnr_report
+    ibnr = compute_ibnr_report(db_path=db_path, valuation_date="2025-12-31")
+    print(f"  IBNR as of 2025-12-31: Actual Unreported = ₦{ibnr['actual_post_cutoff_ibnr_ngn']:,.2f} | Chain-Ladder Est = ₦{ibnr['chain_ladder_estimated_ibnr_ngn']:,.2f}")
+
     conn.close()
 
     print("\n" + "=" * 60)

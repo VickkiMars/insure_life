@@ -17,8 +17,8 @@ class UnderwritingPolicyEngine:
     ) -> UnderwritingAction:
         is_retail = "Retail" in scheme_type or "Informal" in scheme_type or "Individual" in scheme_type
 
-        # Risk Tier Classification Logic
-        if expected_annual_spend_ngn < 2500.0 and catastrophic_risk_prob < 0.08 and decile <= 3:
+        # Risk Tier Classification Logic (calibrated to true annual NGN spend scale)
+        if expected_annual_spend_ngn < 20000.0 and catastrophic_risk_prob < 0.06 and decile <= 3:
             tier = RiskTier.TIER_1_LOW
             surcharge = 0.0
             waiting_days = 0 if not is_retail else 14
@@ -26,7 +26,7 @@ class UnderwritingPolicyEngine:
             gatekeeper = "Primary Care Clinic / PHC"
             notes = "Standard healthy profile. Preferred risk band. Eligible for immediate elective benefits."
 
-        elif expected_annual_spend_ngn < 4500.0 and catastrophic_risk_prob < 0.18 and decile <= 7:
+        elif expected_annual_spend_ngn < 45000.0 and catastrophic_risk_prob < 0.14 and decile <= 7:
             tier = RiskTier.TIER_2_MODERATE
             surcharge = 5.0 if is_retail else 0.0
             waiting_days = 30
@@ -34,7 +34,7 @@ class UnderwritingPolicyEngine:
             gatekeeper = "Standard Primary Care Center"
             notes = "Standard actuarial risk. Normal utilization expected under primary gatekeeper model."
 
-        elif expected_annual_spend_ngn < 8000.0 or catastrophic_risk_prob < 0.30 or decile <= 9:
+        elif expected_annual_spend_ngn < 90000.0 or catastrophic_risk_prob < 0.25 or decile <= 9:
             tier = RiskTier.TIER_3_HIGH
             surcharge = 20.0 if is_retail else 0.0
             waiting_days = 60

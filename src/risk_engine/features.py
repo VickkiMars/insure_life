@@ -17,6 +17,9 @@ class FeaturePipeline:
         "age_norm",
         "age_sq",
         "is_pediatric",
+        "is_youth_5_17",
+        "is_adult_18_39",
+        "is_mid_40_51",
         "is_senior",
         "is_female",
         "is_maternal_age_female",
@@ -43,7 +46,11 @@ class FeaturePipeline:
         "pcp_secondary",
         "pcp_tertiary",
         "sector_high_risk",
-        "sector_retail"
+        "sector_retail",
+        "age_x_gold_platinum",
+        "maternal_x_gold_platinum",
+        "retail_x_age_norm",
+        "pediatric_x_urban"
     ]
 
     def __init__(self, age_mean: float = 29.5, age_std: float = 16.0):
@@ -71,15 +78,24 @@ class FeaturePipeline:
         age_sq = age_norm ** 2
 
         is_pediatric = 1.0 if age < 5 else 0.0
-        is_senior = 1.0 if age >= 50 else 0.0
+        is_youth = 1.0 if 5 <= age < 18 else 0.0
+        is_adult = 1.0 if 18 <= age < 40 else 0.0
+        is_mid = 1.0 if 40 <= age < 52 else 0.0
+        is_senior = 1.0 if age >= 52 else 0.0
         is_female = 1.0 if sex == "F" else 0.0
-        is_maternal = 1.0 if (sex == "F" and 18 <= age <= 45) else 0.0
+        is_maternal = 1.0 if (sex == "F" and 18 <= age <= 42) else 0.0
+        is_gold_plat = 1.0 if ("Gold" in plan or "Platinum" in plan) else 0.0
+        is_retail_flag = 1.0 if ("Retail" in scheme or "Informal" in scheme) else 0.0
+        is_urban_hub = 1.0 if state in ("Lagos", "FCT Abuja", "Abuja", "Rivers") else 0.0
 
         vec = [
             1.0,  # Intercept
             age_norm,
             age_sq,
             is_pediatric,
+            is_youth,
+            is_adult,
+            is_mid,
             is_senior,
             is_female,
             is_maternal,
@@ -94,7 +110,7 @@ class FeaturePipeline:
             1.0 if state not in ("Lagos", "FCT Abuja", "Abuja", "Rivers", "Oyo", "Kano") else 0.0,
             1.0 if "Private" in scheme else 0.0,
             1.0 if "Public" in scheme else 0.0,
-            1.0 if ("Retail" in scheme or "Informal" in scheme) else 0.0,
+            is_retail_flag,
             1.0 if ("Equity" in scheme or "BHCPF" in scheme) else 0.0,
             1.0 if "Bronze" in plan else 0.0,
             1.0 if "Silver" in plan else 0.0,
@@ -106,7 +122,11 @@ class FeaturePipeline:
             1.0 if pcp == "Secondary" else 0.0,
             1.0 if pcp == "Tertiary" else 0.0,
             1.0 if any(k in sector for k in ("Industry", "Oil & Gas", "Logistics")) else 0.0,
-            1.0 if ("Retail" in sector or "Individual" in sector) else 0.0
+            1.0 if ("Retail" in sector or "Individual" in sector) else 0.0,
+            age_norm * is_gold_plat,
+            is_maternal * is_gold_plat,
+            is_retail_flag * age_norm,
+            is_pediatric * is_urban_hub
         ]
         return np.array(vec, dtype=np.float64)
 

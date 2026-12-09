@@ -42,12 +42,9 @@ class TestRiskEnginePhase1(unittest.TestCase):
         )
         vec = pipe.transform_single(intake)
         self.assertEqual(len(vec), len(FeaturePipeline.FEATURE_NAMES))
-        # Pediatric flag check (index 3)
-        self.assertEqual(vec[3], 1.0)
-        # Child flag check (index 9)
-        self.assertEqual(vec[9], 1.0)
-        # Female flag check (index 5)
-        self.assertEqual(vec[5], 0.0)
+        self.assertEqual(vec[FeaturePipeline.FEATURE_NAMES.index("is_pediatric")], 1.0)
+        self.assertEqual(vec[FeaturePipeline.FEATURE_NAMES.index("rel_child")], 1.0)
+        self.assertEqual(vec[FeaturePipeline.FEATURE_NAMES.index("is_female")], 0.0)
 
     def test_database_extraction(self):
         records = extract_day0_dataset(limit=25)
@@ -112,7 +109,7 @@ class TestRiskEnginePhase3(unittest.TestCase):
 
         # High risk retail profile
         action_high = UnderwritingPolicyEngine.evaluate(
-            expected_annual_spend_ngn=18000.0,
+            expected_annual_spend_ngn=110000.0,
             catastrophic_risk_prob=0.35,
             decile=10,
             scheme_type="Informal / Voluntary Retail"
@@ -145,6 +142,15 @@ class TestRiskEnginePhase3(unittest.TestCase):
         self.assertTrue(0.0 <= result.catastrophic_risk_prob <= 1.0)
         self.assertTrue(1 <= result.risk_decile <= 10)
         self.assertIn(result.risk_tier, [RiskTier.TIER_1_LOW, RiskTier.TIER_2_MODERATE, RiskTier.TIER_3_HIGH, RiskTier.TIER_4_CRITICAL])
+
+    def test_ibnr_report(self):
+        from src.risk_engine.ibnr import compute_ibnr_report
+
+        report = compute_ibnr_report(db_path="nigerian_hmo.db", valuation_date="2025-12-31")
+        self.assertGreater(report["observed_reported_billed_ngn"], 0.0)
+        self.assertGreaterEqual(report["actual_post_cutoff_ibnr_ngn"], 0.0)
+        self.assertGreaterEqual(report["chain_ladder_estimated_ibnr_ngn"], 0.0)
+        self.assertEqual(len(report["age_to_age_factors"]), 3)
 
 if __name__ == "__main__":
     unittest.main()

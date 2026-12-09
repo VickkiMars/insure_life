@@ -140,16 +140,83 @@ def _get_disease_weights(month: int):
         weights.append(w)
     return weights
 
+import itertools
+
+def _compute_enrollee_risk_profile(enrollee: dict, group_sector_map: dict) -> tuple:
+    """
+    Computes an enrollee's latent actuarial risk score (frequency weight, severity multiplier)
+    based on demographics, scheme adverse selection, plan moral hazard, and sector risk.
+    """
+    dob = datetime.date.fromisoformat(enrollee["dob"])
+    enrol_date = datetime.date.fromisoformat(enrollee["enrolment_date"])
+    age = max(0, enrol_date.year - dob.year)
+    sex = enrollee["sex"]
+    scheme = enrollee["scheme_type"]
+    plan_id = enrollee["plan_id"]
+    sector = group_sector_map.get(enrollee.get("group_id"), "Retail / Individual")
+
+    # 1. Age-sex utilization curve
+    if age < 5:
+        age_mult = 2.10
+    elif age < 18:
+        age_mult = 0.45
+    elif 18 <= age <= 42 and sex == "F":
+        age_mult = 1.95  # maternal / reproductive utilization
+    elif age < 40:
+        age_mult = 0.55
+    elif age < 55:
+        age_mult = 1.65  # chronic onset (hypertension, diabetes)
+    else:
+        age_mult = 3.20  # senior chronic & surgical utilization
+
+    # 2. Scheme adverse selection
+    if "Retail" in scheme or "Informal" in scheme:
+        scheme_mult = 1.85
+    elif "Equity" in scheme or "BHCPF" in scheme:
+        scheme_mult = 1.15
+    else:
+        scheme_mult = 1.00
+
+    # 3. Plan tier moral hazard
+    plan_mult_map = {
+        "PLN-BRZ-01": 0.70,
+        "PLN-SLV-02": 1.00,
+        "PLN-GLD-03": 1.45,
+        "PLN-PLT-04": 1.85,
+        "PLN-ST-EQ-05": 0.65,
+    }
+    plan_mult = plan_mult_map.get(plan_id, 1.00)
+
+    # 4. Employer sector risk
+    sector_mult = 1.35 if any(k in sector for k in ("Industry", "Oil & Gas", "Logistics")) else 1.00
+
+    # 5. Geographic urban utilization propensity
+    state = enrollee.get("state", "Lagos")
+    geo_mult = 1.15 if state in ("Lagos", "FCT Abuja", "Rivers") else 0.90
+
+    # 6. Exposure days within simulation horizon
+    exposure_days = max(1, (END_DATE - max(START_DATE, enrol_date)).days)
+    exposure_factor = exposure_days / max(1, (END_DATE - START_DATE).days)
+
+    # 7. Unobserved individual frailty (lognormal dispersion)
+    frailty = random.lognormvariate(0.0, 0.35)
+
+    freq_weight = age_mult * scheme_mult * plan_mult * sector_mult * geo_mult * exposure_factor * frailty
+    severity_mult = (0.7 + 0.3 * age_mult) * plan_mult
+    return freq_weight, severity_mult
+
 def generate_claims_and_lines(
     target_claim_count: int,
     enrollees: list,
     providers: list,
     tariffs: list,
-    drugs: list
+    drugs: list,
+    groups: list = None
 ):
     """
     Generates realistic clinical encounters (claims header) and itemized claim lines.
-    Reflects log-normal cost distribution, monthly batching, and payment lags.
+    Claims frequency and severity are driven by enrollee risk profiles, age curves,
+    plan moral hazard, scheme adverse selection, and West African seasonality.
     """
     claims = []
     claim_lines = []
@@ -161,33 +228,41 @@ def generate_claims_and_lines(
     for t in tariffs:
         tariff_lookup[(t["service_code"], t["facility_level"], t["tariff_year"])] = t["price_ngn"]
 
-    # Map providers by ID
+    # Map providers by ID and groups by ID
     provider_map = {p["provider_id"]: p for p in providers}
+    group_sector_map = {g["group_id"]: g["sector"] for g in groups} if groups else {}
 
     # Pre-filter secondary and tertiary providers for referrals
     specialist_providers = [p["provider_id"] for p in providers if p["level"] in ("Secondary", "Tertiary")]
+    if not specialist_providers:
+        specialist_providers = [p["provider_id"] for p in providers]
 
-    # Sample claimant pool: heavy-tailed (Pareto principle: ~20% of enrollees drive 80% of claims)
+    # Compute risk-driven sampling weights for active enrollees
     active_enrollees = [e for e in enrollees if e["status"] != "Terminated"]
-    high_utilizers = random.sample(active_enrollees, max(1, int(len(active_enrollees) * 0.15)))
+    risk_profiles = [_compute_enrollee_risk_profile(e, group_sector_map) for e in active_enrollees]
+    freq_weights = [rp[0] for rp in risk_profiles]
+    cum_weights = list(itertools.accumulate(freq_weights))
+
+    # Pre-sample enrollees in one fast O(N log N) pass
+    sampled_indices = random.choices(range(len(active_enrollees)), cum_weights=cum_weights, k=target_claim_count)
 
     claim_id_seq = 1
     line_id_seq = 1
     auth_id_seq = 1
     ref_id_seq = 1
 
-    days_in_sim = (END_DATE - START_DATE).days
-
-    while claim_id_seq <= target_claim_count:
-        # 70% of claims come from high utilizers, 30% from general pool
-        enrollee = random.choice(high_utilizers) if random.random() < 0.70 else random.choice(active_enrollees)
+    for idx_pos in sampled_indices:
+        enrollee = active_enrollees[idx_pos]
+        _, severity_mult = risk_profiles[idx_pos]
         e_sex = enrollee["sex"]
         e_dob = datetime.date.fromisoformat(enrollee["dob"])
+        enrol_date = datetime.date.fromisoformat(enrollee["enrolment_date"])
 
-        # Encounter date
-        offset_days = random.randint(0, days_in_sim)
-        encounter_date = START_DATE + datetime.timedelta(days=offset_days)
-        e_age = encounter_date.year - e_dob.year
+        # Encounter date strictly >= max(START_DATE, enrol_date) and <= END_DATE
+        min_enc_date = max(START_DATE, enrol_date)
+        span_days = max(0, (END_DATE - min_enc_date).days)
+        encounter_date = min_enc_date + datetime.timedelta(days=random.randint(0, span_days))
+        e_age = max(0, encounter_date.year - e_dob.year)
 
         # Select ICD-10 condition with seasonality and sex/age constraints
         monthly_weights = _get_disease_weights(encounter_date.month)
@@ -200,8 +275,14 @@ def generate_claims_and_lines(
                 continue
             if e_age < item.get("min_age", 0) or e_age > item.get("max_age", 120):
                 continue
+            w = monthly_weights[idx]
+            # Age-specific clinical propensity
+            if e_age < 5 and item.get("pediatric_skew"):
+                w *= item["pediatric_skew"]
+            elif e_age >= 45 and item["category"] in ("Cardiovascular", "Endocrine", "Ophthalmology", "Urology"):
+                w *= 2.2
             valid_indices.append(idx)
-            valid_weights.append(monthly_weights[idx])
+            valid_weights.append(w)
 
         if not valid_indices:
             cond_idx = 0
@@ -218,18 +299,22 @@ def generate_claims_and_lines(
             if sec_idx != cond_idx:
                 secondary_icd = ICD10_DATA[sec_idx]["code"]
 
-        # Encounter type and facility
+        # Encounter type and facility modulated by enrollee risk severity
+        inpatient_prob = min(0.75, 0.30 * severity_mult)
+        specialist_prob = min(0.65, 0.25 * severity_mult)
         if primary_cond["category"] == "Maternal":
             encounter_type = "Maternity" if primary_icd in ("O80", "O82") else "Outpatient"
         elif primary_cond["category"] == "Trauma":
             encounter_type = "Emergency"
-        elif primary_cond.get("severity") == "High" and random.random() < 0.45:
+        elif primary_cond.get("severity") == "High" and random.random() < inpatient_prob:
+            encounter_type = "Inpatient"
+        elif e_age >= 50 and random.random() < 0.12 * severity_mult:
             encounter_type = "Inpatient"
         else:
             encounter_type = "Outpatient"
 
-        # Provider assignment: 65% PCP, 35% specialist / tertiary referral
-        if encounter_type in ("Inpatient", "Maternity") or random.random() < 0.35:
+        # Provider assignment: PCP vs specialist / tertiary referral
+        if encounter_type in ("Inpatient", "Maternity") or random.random() < specialist_prob:
             provider_id = random.choice(specialist_providers)
             is_referral = True
         else:

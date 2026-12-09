@@ -119,17 +119,17 @@ erDiagram
 
 ## 4. Dataset Generation Metrics (Full Scale)
 
-The generation suite produces **1,514,819 records** in ~80 seconds (~18,000+ rows/second throughput):
+The generation suite produces **1,852,220 records** in ~98 seconds (~18,780 rows/second throughput) at a calibrated **75.95% Medical Loss Ratio (MLR)**:
 
 | Table | Records | Purpose |
 | :--- | :--- | :--- |
-| `claim_lines` | 964,923 | Itemized billings |
-| `claims` | 260,000 | Encounter headers |
+| `claim_lines` | 1,199,952 | Itemized billings |
+| `claims` | 320,000 | Encounter headers |
 | `enrollees` | 100,000 | Enrollee master file |
-| `referrals` | 57,604 | Provider referral letters |
+| `referrals` | 78,351 | Provider referral letters |
 | `capitation_payments` | 50,040 | Monthly capitation disbursements |
+| `preauthorizations` | 43,524 | Pre-authorization records |
 | `audit_flags` | 22,000 | SIU forensic audit alerts |
-| `preauthorizations` | 21,899 | Pre-authorization records |
 | `premium_invoices` | 18,000 | Corporate monthly invoices |
 | `complaints_tickets` | 18,000 | Enrollee customer tickets |
 | `providers` | 1,500 | Healthcare facilities |
@@ -139,7 +139,7 @@ The generation suite produces **1,514,819 records** in ~80 seconds (~18,000+ row
 | `drug_formulary` | 23 | Essential medicines |
 | `icd10_subset` | 16 | Clinical diagnoses subset |
 | `plans` | 5 | HMO plan tiers |
-| **TOTAL** | **1,514,819** | **Full Relational Ecosystem** |
+| **TOTAL** | **1,852,220** | **Full Relational Ecosystem** |
 
 ---
 

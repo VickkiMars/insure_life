@@ -52,12 +52,13 @@ def generate_groups(num_groups: int = 500, broker_ids: list = None):
         base = random.choice(corporate_prefixes)
         sector = random.choice(SECTORS)
         name = f"{base} ({sector.split()[0]} Div - {i:03d})"
-        headcount = int(random.lognormvariate(5.5, 1.2)) # realistic workforce size
-        headcount = max(20, min(headcount, 12000))
-        contract_start = START_DATE - datetime.timedelta(days=random.randint(30, 1000))
+        headcount = int(random.lognormvariate(5.0, 0.9)) # placeholder until synced with enrolled lives
+        headcount = max(20, min(headcount, 2000))
+        contract_start = START_DATE - datetime.timedelta(days=random.randint(30, 365))
         contract_renewal = contract_start + datetime.timedelta(days=365)
         broker_id = random.choice(broker_ids) if broker_ids and random.random() < 0.75 else None
-        negotiated_prem = round(random.uniform(55000, 280000), 2)
+        # Realistic Nigerian corporate/SME annual premium per head (₦68,000 - ₦135,000)
+        negotiated_prem = round(random.uniform(68000, 135000), 2)
 
         groups.append({
             "group_id": f"GRP-{i:04d}",
@@ -187,7 +188,15 @@ def generate_enrollees(target_count: int, groups: list, plans: list, providers: 
         # Age between 23 and 60
         p_age_years = random.randint(23, 60)
         p_dob = datetime.date(2023 - p_age_years, random.randint(1, 12), random.randint(1, 28))
-        enrol_date = START_DATE - datetime.timedelta(days=random.randint(60, 1200))
+        # Enrolment date aligned with 2023-2025 simulation window:
+        # 70% in 2023 (mature 24-36m exposure), 20% in Jan-Oct 2024 (mature 12m+IBNR), 10% Nov 2024-Aug 2025 (immature/IBNR)
+        cohort_roll = random.random()
+        if cohort_roll < 0.70:
+            enrol_date = START_DATE + datetime.timedelta(days=random.randint(0, 364))
+        elif cohort_roll < 0.90:
+            enrol_date = datetime.date(2024, 1, 1) + datetime.timedelta(days=random.randint(0, 303))
+        else:
+            enrol_date = datetime.date(2024, 11, 1) + datetime.timedelta(days=random.randint(0, 303))
         status = random.choices(["Active", "Suspended", "Terminated"], weights=[0.92, 0.05, 0.03])[0]
 
         has_nin = random.random() > 0.05
@@ -273,3 +282,14 @@ def generate_enrollees(target_count: int, groups: list, plans: list, providers: 
             })
 
     return enrollees
+
+def sync_group_headcounts(groups: list, enrollees: list):
+    """Synchronizes each corporate group's headcount with actual enrolled lives."""
+    counts = {}
+    for e in enrollees:
+        g_id = e.get("group_id")
+        if g_id:
+            counts[g_id] = counts.get(g_id, 0) + 1
+    for g in groups:
+        g["headcount"] = max(1, counts.get(g["group_id"], 0))
+

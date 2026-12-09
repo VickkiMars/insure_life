@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from src.database import init_db, insert_batch, export_table_to_csv
 from src.reference_data import generate_geography_and_icd10, generate_tariff_schedule, generate_drug_formulary
-from src.entities import generate_brokers, generate_plans, generate_groups, generate_providers, generate_enrollees
+from src.entities import generate_brokers, generate_plans, generate_groups, generate_providers, generate_enrollees, sync_group_headcounts
 from src.transactions import generate_premium_invoices, generate_capitation_payments, generate_claims_and_lines
 from src.operations import generate_complaints_tickets, generate_audit_flags
 
@@ -30,7 +30,7 @@ def run_generation(scale="full", seed=42, db_path="nigerian_hmo.db", csv_dir="da
         num_groups = 500
         num_providers = 1500
         num_enrollees = 100000
-        num_claims = 260000
+        num_claims = 320000
         num_complaints = 18000
         num_audit_flags = 22000
     elif scale == "test" or scale == "sample":
@@ -69,6 +69,7 @@ def run_generation(scale="full", seed=42, db_path="nigerian_hmo.db", csv_dir="da
     print(f"Generating {num_enrollees:,} Nigerian enrollees with household structures...")
     t0_enr = time.time()
     enrollees = generate_enrollees(num_enrollees, groups, plans, providers)
+    sync_group_headcounts(groups, enrollees)
     print(f"  Enrollees generated in {time.time() - t0_enr:.2f}s (Total: {len(enrollees):,})")
 
     # Step 3: Transactions
@@ -79,7 +80,7 @@ def run_generation(scale="full", seed=42, db_path="nigerian_hmo.db", csv_dir="da
     print(f"Generating {num_claims:,} claims and itemized claim lines...")
     t0_claims = time.time()
     claims, claim_lines, preauths, referrals = generate_claims_and_lines(
-        num_claims, enrollees, providers, tariffs, drugs
+        num_claims, enrollees, providers, tariffs, drugs, groups=groups
     )
     print(f"  Claims & lines generated in {time.time() - t0_claims:.2f}s (Claims: {len(claims):,}, Lines: {len(claim_lines):,})")
 
